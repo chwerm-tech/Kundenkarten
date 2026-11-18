@@ -102,7 +102,7 @@ function restSorted() {
 function matches(c) {
   if (state.cat && c.category !== state.cat) return false;
   if (!state.q) return true;
-  const hay = norm([c.name, c.number, c.barcodeValue, c.holder, c.category, c.notes, c.ocrText,
+  const hay = norm([c.name, c.number, c.barcodeValue, c.holder, c.firstName, c.lastName, c.category, c.notes, c.ocrText,
     profileOf(c)?.name, ...(c.extras || []).flatMap((e) => [e.k, e.v])].join(' '));
   return norm(state.q).split(/\s+/).every((t) => hay.includes(t));
 }
@@ -543,19 +543,22 @@ async function ocr(canvas) {
 }
 
 /** Grösster Schriftzug auf der Karte (meist Logo/Name) */
-function biggestText(lines) {
+function biggestText(lines, ignore = []) {
+  const ig = ignore.filter(Boolean).map(norm);
   const cand = lines
     .map((l) => ({ t: (l.text || '').replace(/\s+/g, ' ').trim(), h: l.bbox ? l.bbox.y1 - l.bbox.y0 : 0, c: l.confidence || 0 }))
-    .filter((l) => l.c > 55 && /\p{L}{3,}/u.test(l.t) && l.t.length <= 30 && !/\d{4,}/.test(l.t));
+    .filter((l) => l.c > 55 && /\p{L}{3,}/u.test(l.t) && l.t.length <= 30 && !/\d{4,}/.test(l.t) && !ig.some((w) => norm(l.t).includes(w)));
   cand.sort((a, b) => b.h - a.h);
   return cand[0]?.t.replace(/[^\p{L}\p{N}&+ .'-]/gu, '').trim() || '';
 }
 
 const STOP = /karte|card|club|member|kunden|plus|family|bonus|punkte|points|www|http|gültig|valid|nummer|number|nr\b|carte/i;
-function parseCardText(text) {
-  const lines = text.split(/\n+/).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  const low = norm(text);
-  const profile = PROFILES.find((p) => p.kw.some((k) => low.includes(norm(k))));
+function parseCardText(text, names = []) {
+  // Zeilen mit dem bekannten Personennamen nie als Anbieter werten
+  const nm = names.filter(Boolean).flatMap((n) => norm(n).split(/[\s-]+/)).filter((w) => w.length > 1);
+  const lines = text.split(/\n+/).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean)
+    .filter((l) => !nm.some((w) => norm(l).split(/[^\p{L}]+/u).includes(w)));
+  const profile = PROFILES.find((p) => lines.some((l) => supportsProfile(l, p)));
 
   const nums = (text.match(/\d[\d \-]{6,32}\d/g) || [])
     .map((s) => s.replace(/\D/g, ''))
@@ -572,6 +575,20 @@ function parseCardText(text) {
     && !PROFILES.some((p) => p.kw.some((k) => norm(l).includes(norm(k))))) || '';
 
   return { profile, number: nums[0] || '', valid, holder: holder.replace(/^(Herr|Frau|Mme|M\.|Mr\.?|Mrs\.?)\s+/, '') };
+}
+
+/**
+ * Gehört diese Zeile zum Anbieter? Eine Zeile mit Personennamen zählt nicht
+ * (Frau «MÜLLER Anna» ist nicht die Drogerie Müller), «Lidl Plus» oder «Migros Cumulus» schon.
+ */
+const GENERIC_WORDS = /^(karte|card|kundenkarte|club|member|plus|family|bonus|carte|treuekarte|app|ch|schweiz|suisse|ag|gmbh|sa)$/;
+function supportsProfile(line, p) {
+  const l = norm(line);
+  if (!p.kw.some((k) => l.includes(norm(k)))) return false;
+  const own = new Set(norm([p.name, p.mark, p.label, ...p.kw].join(' ')).split(/[^\p{L}\p{N}&]+/u).filter(Boolean));
+  const words = l.split(/[^\p{L}\p{N}&]+/u).filter((w) => w.length > 1);
+  const foreign = words.filter((w) => !own.has(w) && !GENERIC_WORDS.test(w) && !/\d/.test(w));
+  return !foreign.length || !NAME_LINE.test(line.replace(SALUTATION, ''));
 }
 
 /* =========================================================
@@ -830,7 +847,9 @@ function openDetail(id) {
     const code = codeSVG(card.barcodeValue || card.number, card.barcodeFormat);
     const p = profileOf(card);
     const rows = [
-      ['Vorlage', p?.name], ['Kategorie', card.category], ['Karteninhaber', card.holder], ['Kartennummer', fmtNum(card.number)],
+      ['Vorlage', p?.name], ['Kategorie', card.category],
+      ...(card.firstName || card.lastName ? [['Vorname', card.firstName], ['Nachname', card.lastName]] : [['Karteninhaber', card.holder]]),
+      ['Kartennummer', fmtNum(card.number)],
       ['Gültig bis', card.validUntil], ['Code-Format', card.barcodeFormat !== 'NONE' ? FORMATS.find((f) => f[0] === card.barcodeFormat)?.[1] || card.barcodeFormat : ''],
       ...(card.extras || []).filter((e) => e.k || e.v).map((e) => [e.k || 'Info', e.v]),
     ].filter((r) => r[1]);
@@ -926,7 +945,7 @@ async function deleteCard(c, ...sheets) {
 function newCard() {
   return {
     id: uid(), name: '', profileId: '', number: '', barcodeValue: '', barcodeFormat: 'CODE_128',
-    holder: '', validUntil: '', category: '', color: '#3A3A3C', fg: '#ffffff', notes: '', extras: [],
+    holder: '', firstName: '', lastName: '', validUntil: '', category: '', color: '#3A3A3C', fg: '#ffffff', notes: '', extras: [],
     rating: 0, pinned: false, pinOrder: 0, front: null, back: null, thumb: null, ocrText: '',
     createdAt: Date.now(), updatedAt: Date.now(), uses: 0,
   };
@@ -939,6 +958,8 @@ function profileChip(p, on) {
 function openEditor(card, detailSheet) {
   const isNew = !card;
   const d = card ? { ...card, extras: (card.extras || []).map((e) => ({ ...e })) } : newCard();
+  if (!d.firstName && !d.lastName && d.holder) { const n = splitName(d.holder); d.firstName = n.first; d.lastName = n.last; }
+  const syncHolder = () => { d.holder = [d.firstName, d.lastName].filter(Boolean).join(' '); };
   let busy = '';
 
   const sh = openSheet({
@@ -990,7 +1011,8 @@ function openEditor(card, detailSheet) {
       <div class="form-group">
         ${field('name', 'Name', 'text', 'placeholder="z. B. Migros Cumulus"')}
         ${field('number', 'Nummer', 'text', 'inputmode="numeric" class="mono" placeholder="Kartennummer"')}
-        ${field('holder', 'Inhaber', 'text', 'placeholder="Name auf der Karte"')}
+        ${field('firstName', 'Vorname', 'text', 'placeholder="Vorname" autocomplete="off"')}
+        ${field('lastName', 'Nachname', 'text', 'placeholder="Nachname" autocomplete="off"')}
         ${field('validUntil', 'Gültig bis', 'text', 'placeholder="MM/JJ"')}
         <div class="field"><label>Kategorie</label><select data-f="category">
           <option value="">Keine</option>${CATEGORIES.map((c) => `<option ${c === d.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
@@ -1013,7 +1035,7 @@ function openEditor(card, detailSheet) {
 
       <div class="cap">Zusatzinformationen</div>
       <div class="form-group">
-        ${d.extras.map((e, i) => `<div class="field"><input class="key" data-x="${i}" data-xk="k" value="${esc(e.k)}" placeholder="Bezeichnung">
+        ${d.extras.map((e, i) => `<div class="field${e.fresh ? ' flash' : ''}"><input class="key" data-x="${i}" data-xk="k" value="${esc(e.k)}" placeholder="Bezeichnung">
           <input data-x="${i}" data-xk="v" value="${esc(e.v)}" placeholder="Wert"><button class="x" data-xdel="${i}" aria-label="Entfernen">${ico('close')}</button></div>`).join('')}
         <button class="add-row" data-a="addx">${ico('plus')}Feld hinzufügen (z. B. PIN, Kundennr., Telefon)</button>
       </div>
@@ -1061,11 +1083,20 @@ function openEditor(card, detailSheet) {
     render();
   };
 
+  /** Liest die Texterkennung eine Ziffer zu wenig/falsch, gilt die Nummer aus dem Code */
+  const reconcileNumber = () => {
+    const code = String(d.barcodeValue || '');
+    if (!/^[\d \-]{6,}$/.test(code)) return false;
+    const dg = code.replace(/\D/g, ''), n = String(d.number || '').replace(/\D/g, '');
+    if (n === dg || (n && !dg.startsWith(n.slice(0, Math.max(6, n.length - 2))))) return false;
+    d.number = dg;
+    return true;
+  };
   const applyBarcode = (r) => {
     if (!r) return false;
     setVal('barcodeValue', r.text);
     d.barcodeFormat = r.format;
-    if (!d.number && /^[\d \-]{6,}$/.test(r.text)) setVal('number', r.text.replace(/\D/g, ''));
+    if (reconcileNumber()) setVal('number', d.number);
     return true;
   };
 
@@ -1099,18 +1130,38 @@ function openEditor(card, detailSheet) {
         if (r2.conf > r.conf + 8) { cv = cv2; r = r2; await store(); }
       }
       d.ocrText = [d.ocrText, r.text.trim()].filter(Boolean).join('\n—\n');
-      const info = parseCardText(r.text);
+      const { profile } = parseCardText(r.text, [d.firstName, d.lastName]);
+      const person = extractCardInfo(r.text, r.lines, profile);
       busy = ''; render();
-      if (info.profile && !d.profileId) {
+      if (profile && !d.profileId) {
         const keep = { color: d.color, fg: d.fg };
-        applyProfile(info.profile);
+        applyProfile(profile);
         if (side === 'front' || d.front) Object.assign(d, keep); // Farben des Originals behalten
       }
-      if (!d.number && info.number) setVal('number', info.number);
-      if (!d.holder && info.holder) setVal('holder', info.holder);
-      if (!d.validUntil && info.valid) setVal('validUntil', info.valid);
-      if (!d.name) setVal('name', info.profile?.name || (side === 'front' ? biggestText(r.lines) : ''));
+      if (!d.name) d.name = profile?.name || (side === 'front' ? biggestText(r.lines, [person.first, person.last, d.firstName, d.lastName]) : '');
+      const info = extractCardInfo(r.text, r.lines, PROFILES.find((p) => p.id === d.profileId) || profile, [d.name]);
+
+      // Alle erkannten Angaben übernehmen; bereits Erfasstes bleibt unangetastet
+      let taken = 0;
+      const take = (f, v) => { if (v && !d[f]) { d[f] = v; taken++; return true; } return false; };
+      const flashF = [];
+      if (take('number', info.number)) flashF.push('number');
+      if (take('validUntil', info.valid)) flashF.push('validUntil');
+      if (take('firstName', info.first)) flashF.push('firstName');
+      if (take('lastName', info.last)) flashF.push('lastName');
+      syncHolder();
+      if (reconcileNumber()) flashF.push('number');
+      d.extras.forEach((e) => delete e.fresh);
+      for (const [k, v] of info.fields) {
+        const ex = d.extras.find((e) => norm(e.k) === norm(k));
+        if (ex && ex.v) continue;
+        if (ex) ex.v = v; else d.extras.push({ k, v, fresh: true });
+        taken++;
+      }
       render();
+      ['name', ...flashF].forEach((f) => setVal(f, d[f]));
+      if (taken) toast(`${taken} Angaben von der Karte übernommen`);
+      setTimeout(() => d.extras.forEach((e) => delete e.fresh), 1500);
     } catch (err) {
       console.warn(err);
       busy = ''; render();
@@ -1123,7 +1174,8 @@ function openEditor(card, detailSheet) {
     if (t.dataset.f) {
       d[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value;
       if (['barcodeValue', 'number', 'barcodeFormat'].includes(t.dataset.f)) renderPreview();
-      else if (['name', 'holder', 'validUntil', 'overlay', 'color'].includes(t.dataset.f)) renderLook();
+      else if (['firstName', 'lastName'].includes(t.dataset.f)) { syncHolder(); renderLook(); }
+      else if (['name', 'validUntil', 'overlay', 'color'].includes(t.dataset.f)) renderLook();
     }
     if (t.dataset.x != null) d.extras[+t.dataset.x][t.dataset.xk] = t.value;
   });
@@ -1155,7 +1207,9 @@ function openEditor(card, detailSheet) {
       d.name = d.name.trim() || PROFILES.find((p) => p.id === d.profileId)?.name || 'Karte';
       d.number = d.number.trim();
       d.barcodeValue = d.barcodeValue.trim();
-      d.extras = d.extras.filter((x) => x.k.trim() || x.v.trim());
+      d.extras = d.extras.filter((x) => x.k.trim() || x.v.trim()).map(({ k, v }) => ({ k, v }));
+      d.firstName = (d.firstName || '').trim(); d.lastName = (d.lastName || '').trim();
+      syncHolder();
       if (d.pinned && !card?.pinned) d.pinOrder = Math.max(-1, ...pinnedSorted().map((x) => x.pinOrder ?? 0)) + 1;
       await saveCard(d);
       renderList();

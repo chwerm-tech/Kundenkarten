@@ -17,7 +17,7 @@ Alle Karten und Bilder bleiben lokal auf dem iPhone (IndexedDB). Es gibt keinen 
 - Menü ☰ oben links: Neue Karte, Karten bearbeiten (Tabelle mit Suche), Reihenfolge, Katalog & Sujets, Backup
 - Scannen wie ein Dokumentenscanner: Die Karte wird im Foto automatisch gefunden, entzerrt und exakt ins Kartenformat gebracht (Farben, Schrift und Logo bleiben original). Ecken bei Bedarf mit Lupe nachziehen, eine Karte auf dem Kopf wird automatisch gedreht
 - Barcode und QR-Code werden erkannt und im selben Format originalgetreu dargestellt (EAN, UPC, Code 128/39/93, ITF, Codabar, GS1 DataBar, QR, Aztec, Data Matrix, PDF417 …)
-- Die Texterkennung füllt Nummer, Inhaber und «Gültig bis» aus und erkennt die Vorlage (zum Beispiel Cumulus oder Supercard)
+- Die Texterkennung erfasst alle Angaben der Karte (Vorder- und Rückseite): Vorname, Nachname, Kartennummer, Gültig bis/ab, Mitglied seit, Kunden- und Mitgliedsnummer, Kartenstufe, Geburtsdatum, Adresse, PLZ/Ort, Telefon, E-Mail, Website, beschriftete Felder («Filiale: …») und weitere Zeilen. Sie erkennt auch die Vorlage (zum Beispiel Cumulus oder Supercard)
 - 33 Schweizer Vorlagen, eigene Karten, alles auch manuell erfassbar
 - Katalog-Sujets: Jede Karte wird als Kartenbild mit deinen persönlichen Angaben (Nummer, Name, Gültigkeit, Barcode) dargestellt.
   Pro Anbieter lässt sich ein echtes Kartenbild hinterlegen (Menü ☰ oben links → Katalog & Sujets). Alternativ zeigt die App deine eigenen Fotos.
