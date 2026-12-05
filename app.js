@@ -458,6 +458,7 @@ function reader() {
     hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
     hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, ZX_FORMATS.map((f) => ZXing.BarcodeFormat[f]));
     zxReader.setHints(hints);
+    hookQRDecoder(zxReader);   // QR-Raster beim Lesen festhalten (codeexact.js)
   }
   return zxReader;
 }
@@ -465,8 +466,12 @@ function decodeCanvas(cv) {
   const src = new ZXing.HTMLCanvasElementLuminanceSource(cv);
   for (const B of [ZXing.HybridBinarizer, ZXing.GlobalHistogramBinarizer]) {
     try {
+      qrCapture = null;
       const r = reader().decodeWithState(new ZXing.BinaryBitmap(new B(src)));
-      return { text: r.getText(), format: ZXing.BarcodeFormat[r.getBarcodeFormat()] };
+      const text = r.getText(), format = ZXing.BarcodeFormat[r.getBarcodeFormat()];
+      let matrix = null;
+      if (format === 'QR_CODE') { try { matrix = buildExactQR(qrCapture, text); } catch (e) { console.warn('QR-Raster', e); } }
+      return { text, format, matrix };
     } catch (e) { /* nichts gefunden */ }
   }
   return null;
@@ -797,7 +802,7 @@ function liveScan() {
    Vollbild-Code für die Kasse
    ========================================================= */
 async function showFullCode(c) {
-  const code = codeSVG(c.barcodeValue || c.number, c.barcodeFormat);
+  const code = cardCode(c);
   const el = document.createElement('div');
   el.className = 'full-code' + (code?.qr ? ' qr' : '');
   el.innerHTML = `<button class="fc-close press" aria-label="Schliessen">${ico('close')}</button>
@@ -844,7 +849,7 @@ function openDetail(id) {
   sh.refresh = () => {
     const card = byId(id);
     if (!card) return sh.close();
-    const code = codeSVG(card.barcodeValue || card.number, card.barcodeFormat);
+    const code = cardCode(card);
     const p = profileOf(card);
     const rows = [
       ['Vorlage', p?.name], ['Kategorie', card.category],
@@ -945,7 +950,7 @@ async function deleteCard(c, ...sheets) {
 function newCard() {
   return {
     id: uid(), name: '', profileId: '', number: '', barcodeValue: '', barcodeFormat: 'CODE_128',
-    holder: '', firstName: '', lastName: '', validUntil: '', category: '', color: '#3A3A3C', fg: '#ffffff', notes: '', extras: [],
+    codeMatrix: null, holder: '', firstName: '', lastName: '', validUntil: '', category: '', color: '#3A3A3C', fg: '#ffffff', notes: '', extras: [],
     rating: 0, pinned: false, pinOrder: 0, front: null, back: null, thumb: null, ocrText: '',
     createdAt: Date.now(), updatedAt: Date.now(), uses: 0,
   };
@@ -1059,8 +1064,8 @@ function openEditor(card, detailSheet) {
 
   const renderPreview = () => {
     const slot = $('.code-prev-slot', body);
-    const code = codeSVG(d.barcodeValue || d.number, d.barcodeFormat);
-    slot.innerHTML = code ? `<div class="code-preview${code.qr ? ' qr' : ''}">${code.svg}${code.note ? `<div class="code-err">${esc(code.note)}</div>` : ''}</div>` : '';
+    const code = cardCode(d);
+    slot.innerHTML = code ? `<div class="code-preview${code.qr ? ' qr' : ''}">${code.svg}${code.note ? `<div class="code-err">${esc(code.note)}</div>` : ''}${code.exact ? '<div class="code-ok">Originalgetreu aus dem Scan</div>' : ''}</div>` : '';
     renderLook();
   };
 
@@ -1092,10 +1097,15 @@ function openEditor(card, detailSheet) {
     d.number = dg;
     return true;
   };
+  /** Gelesenes Raster (QR) zur Karte speichern, damit der Code genau wie das Original gezeichnet wird */
+  const keepMatrix = (r) => {
+    d.codeMatrix = r.matrix ? { format: r.format, value: r.text, n: r.matrix.n, rows: r.matrix.rows } : null;
+  };
   const applyBarcode = (r) => {
     if (!r) return false;
     setVal('barcodeValue', r.text);
     d.barcodeFormat = r.format;
+    keepMatrix(r);
     if (reconcileNumber()) setVal('number', d.number);
     return true;
   };
@@ -1117,7 +1127,14 @@ function openEditor(card, detailSheet) {
     await store();
 
     busy = 'Suche Barcode / QR-Code …'; render();
-    const found = !d.barcodeValue && applyBarcode(await findBarcode(cv, res.source));
+    const hit = await findBarcode(cv, res.source);
+    let found = false;
+    if (hit && !d.barcodeValue) found = applyBarcode(hit);
+    else if (hit && hit.text === d.barcodeValue && hit.matrix && !d.codeMatrix) {
+      // Karte hat den Code schon: nur das Original-Raster nachtragen (z. B. bei älteren Karten)
+      d.barcodeFormat = hit.format; keepMatrix(hit);
+      toast('Code originalgetreu übernommen');
+    }
     if (found) toast(`${FORMATS.find((f) => f[0] === d.barcodeFormat)?.[1] || d.barcodeFormat} erkannt`);
 
     busy = 'Lese Text auf der Karte …'; render();

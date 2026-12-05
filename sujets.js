@@ -118,7 +118,7 @@ function cardSVG(c, side, opts = {}) {
         ${L.label ? `<text x="808" y="68" text-anchor="end" font-size="28" font-weight="500" fill="${L.fg}" fill-opacity=".9">${svgEsc(L.label)}</text>` : ''}`;
     }
     if (!opts.mini) {
-      const code = codeSVG(c.barcodeValue || c.number, c.barcodeFormat);
+      const code = cardCode(c);
       const top = opts.image ? 120 : 140;
       s += `<rect x="56" y="${top}" width="744" height="${code ? 270 : 150}" rx="22" fill="#fff" stroke="#000" stroke-opacity=".06"/>`;
       if (code?.svg) {

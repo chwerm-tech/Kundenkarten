@@ -1,7 +1,7 @@
 // Service Worker: hält die ganze App inkl. Barcode- und Texterkennung offline bereit.
-const VERSION = 'kk-v5';
+const VERSION = 'kk-v7';
 const ASSETS = [
-  './', 'index.html', 'app.css', 'app.js', 'profiles.js', 'sujets.js', 'scan.js', 'extract.js', 'manifest.webmanifest',
+  './', 'index.html', 'app.css', 'app.js', 'profiles.js', 'sujets.js', 'scan.js', 'extract.js', 'codeexact.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'vendor/zxing.min.js', 'vendor/JsBarcode.all.min.js', 'vendor/qrcode.js', 'vendor/bwip-js.min.js',
   'vendor/ocr/tesseract.min.js', 'vendor/ocr/worker.min.js',

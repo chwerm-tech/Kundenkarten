@@ -30,3 +30,12 @@ Alle Karten und Bilder bleiben lokal auf dem iPhone (IndexedDB). Es gibt keinen 
 ## Hinweis
 Die Daten der Home-Bildschirm-App sind von Safari getrennt. Wer die App löscht, löscht auch die Karten.
 Deshalb gelegentlich ein Backup in «Dateien» oder in iCloud Drive sichern.
+
+## Originalgetreue QR-Codes
+
+Beim Scannen einer Karte wird ein QR-Code nicht nur gelesen, sondern sein Punktmuster
+(Version, Fehlerkorrektur, Maske) exakt übernommen und so gespeichert. In der Karte,
+im Vollbild und auf der Rückseite sieht der QR-Code dadurch identisch zum Original aus.
+Ältere Karten erhalten das Muster, sobald das Kartenbild erneut gescannt wird.
+Andere Codes (Strichcodes, Aztec, Data Matrix, PDF417) werden weiterhin neu gezeichnet,
+inhaltlich aber identisch.

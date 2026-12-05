@@ -383,6 +383,24 @@ var qrcode = function() {
       return createBytes(buffer, rsBlocks);
     };
 
+    // Angepasst: Code direkt aus fertigen Datenwörtern aufbauen (originalgetreue Nachbildung)
+    _this.makeRaw = function(bytes, maskPattern) {
+      var rsBlocks = QRRSBlock.getRSBlocks(_typeNumber, _errorCorrectionLevel);
+      var total = 0;
+      for (var i = 0; i < rsBlocks.length; i += 1) {
+        total += rsBlocks[i].dataCount;
+      }
+      if (bytes.length != total) {
+        throw 'data length mismatch (' + bytes.length + '!=' + total + ')';
+      }
+      var buffer = qrBitBuffer();
+      for (var i = 0; i < bytes.length; i += 1) {
+        buffer.put(bytes[i], 8);
+      }
+      _dataCache = createBytes(buffer, rsBlocks);
+      makeImpl(false, maskPattern);
+    };
+
     _this.addData = function(data, mode) {
 
       mode = mode || 'Byte';
@@ -421,7 +439,8 @@ var qrcode = function() {
       return _moduleCount;
     };
 
-    _this.make = function() {
+    // Angepasst: optionale feste Maske (0-7) für originalgetreue Nachbildung
+    _this.make = function(forcedMask) {
       if (_typeNumber < 1) {
         var typeNumber = 1;
 
@@ -449,7 +468,7 @@ var qrcode = function() {
         _typeNumber = typeNumber;
       }
 
-      makeImpl(false, getBestMaskPattern() );
+      makeImpl(false, (forcedMask >= 0 && forcedMask <= 7) ? forcedMask : getBestMaskPattern() );
     };
 
     _this.createTableTag = function(cellSize, margin) {
